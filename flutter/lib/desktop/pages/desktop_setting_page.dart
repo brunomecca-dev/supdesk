@@ -120,6 +120,8 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
         WidgetsBindingObserver {
   late PageController controller;
   late Rx<SettingsTabKey> selectedTab;
+  bool _isDark = true;
+  SettingsTabKey? _hoveredTab;
 
   @override
   bool get wantKeepAlive => true;
@@ -159,6 +161,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _loadSupDeskTheme();
     _videoConnTimer =
         periodic_immediate(Duration(milliseconds: 1000), () async {
       if (!mounted) {
@@ -172,13 +175,23 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
     });
   }
 
+  Future<void> _loadSupDeskTheme() async {
+    try {
+      final saved = await bind.mainGetLocalOption(key: 'supdesk-ui-theme');
+      if (mounted && saved == 'light') {
+        setState(() => _isDark = false);
+      } else if (mounted && saved == 'dark') {
+        setState(() => _isDark = true);
+      }
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
     _videoConnTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     Get.delete<PageController>(tag: _kSettingPageControllerTag);
     Get.delete<Rx<SettingsTabKey>>(tag: _kSettingPageTabKeyTag);
-    // Get.delete does not dispose a plain ChangeNotifier.
     controller.dispose();
     super.dispose();
   }
@@ -250,8 +263,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
     return children;
   }
 
-  Widget _buildBlock({required List<Widget> children}) {
-    // check both mouseMoveTime and videoConnCount
+  Widget _buildBlock({required Widget child}) {
     return Obx(() {
       final videoConnBlock =
           _canBeBlocked.value && stateGlobal.videoConnCount > 0;
@@ -261,7 +273,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
           mask: false,
           use: canBeBlocked,
           child: preventMouseKeyBuilder(
-            child: Row(children: children),
+            child: child,
             block: videoConnBlock,
           ),
         ),
@@ -276,123 +288,210 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final bgPage =
+        _isDark ? const Color(0xFF050A0E) : const Color(0xFFEAF0F4);
+    final dividerColor = _isDark
+        ? const Color(0xFF18E8C8).withOpacity(0.22)
+        : const Color(0xFF0B1922).withOpacity(0.35);
+
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.background,
+      backgroundColor: bgPage,
       body: _buildBlock(
-        children: <Widget>[
-          SizedBox(
-            width: _kTabWidth,
-            child: Column(
-              children: [
-                _header(context),
-                Flexible(child: _listView(tabs: _settingTabs())),
-              ],
+        child: Column(
+          children: [
+            _header(context),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: _iconGridMenu(tabs: _settingTabs()),
             ),
-          ),
-          const VerticalDivider(width: 1),
-          Expanded(
-            child: Container(
-              color: Theme.of(context).scaffoldBackgroundColor,
+            const SizedBox(height: 14),
+            Divider(height: 1, color: dividerColor),
+            Expanded(
               child: PageView(
                 controller: controller,
-                physics: NeverScrollableScrollPhysics(),
+                physics: const NeverScrollableScrollPhysics(),
                 children: _children(),
               ),
             ),
-          )
-        ],
+          ],
+        ),
       ),
     );
   }
 
   Widget _header(BuildContext context) {
-    final settingsText = Text(
-      translate('Settings'),
-      textAlign: TextAlign.left,
-      style: const TextStyle(
-        color: _accentColor,
-        fontSize: _kTitleFontSize,
-        fontWeight: FontWeight.w400,
+    final titleColor =
+        _isDark ? const Color(0xFFD6FFF7) : const Color(0xFF07131A);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+      child: Row(
+        children: [
+          if (isWeb)
+            IconButton(
+              onPressed: () {
+                if (Navigator.canPop(context)) {
+                  Navigator.pop(context);
+                }
+              },
+              icon: const Icon(Icons.arrow_back),
+            ).marginOnly(right: 8),
+          Text(
+            translate('Settings').toUpperCase(),
+            style: TextStyle(
+              fontFamily: 'WorkSans',
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 3.0,
+              color: titleColor,
+            ),
+          ),
+          const Spacer(),
+        ],
       ),
     );
-    return Row(
-      children: [
-        if (isWeb)
-          IconButton(
-            onPressed: () {
-              if (Navigator.canPop(context)) {
-                Navigator.pop(context);
+  }
+
+  Widget _iconGridMenu({required List<_TabInfo> tabs}) {
+    const neonTrim = Color(0xFF12E8C5);
+    const darkAccent = Color(0xFF18E8C8);
+    const lightBorder = Color(0xFF0B1922);
+
+    return Obx(() {
+      final currentKey = selectedTab.value;
+      return Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        alignment: WrapAlignment.center,
+        children: tabs.map((tab) {
+          final isSelected = tab.key == currentKey;
+          final isHovered = _hoveredTab == tab.key && !isSelected;
+
+          final cardBg = isSelected
+              ? (_isDark
+                  ? const Color(0xFF0E262E)
+                  : neonTrim.withOpacity(0.24))
+              : isHovered
+                  ? (_isDark
+                      ? const Color(0xFF0C1E26)
+                      : neonTrim.withOpacity(0.10))
+                  : (_isDark ? const Color(0xFF09131A) : Colors.white);
+
+          final iconColor = isSelected
+              ? (_isDark ? darkAccent : lightBorder)
+              : isHovered
+                  ? (_isDark ? darkAccent : const Color(0xFF07131A))
+                  : (_isDark
+                      ? darkAccent.withOpacity(0.75)
+                      : lightBorder.withOpacity(0.8));
+
+          final textColor = isSelected
+              ? (_isDark ? const Color(0xFFD6FFF7) : const Color(0xFF07131A))
+              : isHovered
+                  ? (_isDark ? Colors.white : const Color(0xFF07131A))
+                  : (_isDark ? Colors.white70 : const Color(0xFF1E293B));
+
+          final borderColor = isSelected
+              ? (_isDark ? darkAccent : lightBorder)
+              : isHovered
+                  ? (_isDark
+                      ? darkAccent.withOpacity(0.72)
+                      : neonTrim)
+                  : (_isDark
+                      ? darkAccent.withOpacity(0.28)
+                      : lightBorder.withOpacity(0.55));
+
+          return MouseRegion(
+            cursor: SystemMouseCursors.click,
+            onEnter: (_) {
+              if (_hoveredTab != tab.key) {
+                setState(() => _hoveredTab = tab.key);
               }
             },
-            icon: Icon(Icons.arrow_back),
-          ).marginOnly(left: 5),
-        if (isWeb)
-          SizedBox(
-            height: 62,
-            child: Align(
-              alignment: Alignment.center,
-              child: settingsText,
-            ),
-          ).marginOnly(left: 20),
-        if (!isWeb)
-          SizedBox(
-            height: 62,
-            child: settingsText,
-          ).marginOnly(left: 20, top: 10),
-        const Spacer(),
-      ],
-    );
-  }
-
-  Widget _listView({required List<_TabInfo> tabs}) {
-    final scrollController = ScrollController();
-    return ListView(
-      controller: scrollController,
-      children: tabs.map((tab) => _listItem(tab: tab)).toList(),
-    );
-  }
-
-  Widget _listItem({required _TabInfo tab}) {
-    return Obx(() {
-      bool selected = tab.key == selectedTab.value;
-      return SizedBox(
-        width: _kTabWidth,
-        height: _kTabHeight,
-        child: InkWell(
-          onTap: () {
-            if (selectedTab.value != tab.key) {
-              int index = DesktopSettingPage.tabKeys.indexOf(tab.key);
-              if (index == -1) {
-                return;
+            onExit: (_) {
+              if (_hoveredTab == tab.key) {
+                setState(() => _hoveredTab = null);
               }
-              controller.jumpToPage(index);
-            }
-            selectedTab.value = tab.key;
-          },
-          child: Row(children: [
-            Container(
-              width: 4,
-              height: _kTabHeight * 0.7,
-              color: selected ? _accentColor : null,
+            },
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                hoverColor: Colors.transparent,
+                onTap: () {
+                  if (selectedTab.value != tab.key) {
+                    final index = DesktopSettingPage.tabKeys.indexOf(tab.key);
+                    if (index == -1) return;
+                    controller.jumpToPage(index);
+                  }
+                  selectedTab.value = tab.key;
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  width: 116,
+                  height: 82,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: borderColor,
+                      width: isSelected ? 2.0 : (isHovered ? 1.8 : 1.4),
+                    ),
+                    boxShadow: !_isDark
+                        ? [
+                            BoxShadow(
+                              color: neonTrim.withOpacity(
+                                  isSelected ? 0.6 : (isHovered ? 0.42 : 0.25)),
+                              blurRadius: isSelected ? 8 : (isHovered ? 6 : 4),
+                              spreadRadius: isSelected ? 1 : 0,
+                            ),
+                          ]
+                        : (isHovered
+                            ? [
+                                BoxShadow(
+                                  color: darkAccent.withOpacity(0.18),
+                                  blurRadius: 8,
+                                  spreadRadius: 0,
+                                ),
+                              ]
+                            : []),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        (isSelected || isHovered)
+                            ? tab.selected
+                            : tab.unselected,
+                        size: 26,
+                        color: iconColor,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        translate(tab.label),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: 'Consolas',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                          color: textColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-            Icon(
-              selected ? tab.selected : tab.unselected,
-              color: selected ? _accentColor : null,
-              size: 20,
-            ).marginOnly(left: 13, right: 10),
-            Text(
-              translate(tab.label),
-              style: TextStyle(
-                  color: selected ? _accentColor : null,
-                  fontWeight: FontWeight.w400,
-                  fontSize: _kContentFontSize),
-            ),
-          ]),
-        ),
+          );
+        }).toList(),
       );
     });
   }
 }
+
 
 //#region pages
 
